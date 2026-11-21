@@ -1,0 +1,83 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: #f8fafc;
+    color: #0f172a;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  .font-math {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes board-shake {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  12% { transform: translate3d(-7px, -3px, 0) rotate(-0.8deg); }
+  25% { transform: translate3d(7px, 3px, 0) rotate(0.8deg); }
+  37% { transform: translate3d(-6px, 2px, 0) rotate(-0.6deg); }
+  50% { transform: translate3d(6px, -2px, 0) rotate(0.6deg); }
+  65% { transform: translate3d(-4px, 2px, 0) rotate(-0.4deg); }
+  80% { transform: translate3d(4px, -1px, 0) rotate(0.3deg); }
+  92% { transform: translate3d(-2px, 1px, 0) rotate(0deg); }
+}
+
+@keyframes bomb-burst {
+  0% { transform: translate(-50%, -50%) scale(0.45); opacity: 0.4; }
+  20% { transform: translate(-50%, -50%) scale(1.22); opacity: 1; }
+  55% { transform: translate(-50%, -50%) scale(1.05); opacity: 1; }
+  85% { transform: translate(-50%, -50%) scale(1.12); opacity: 0.95; }
+  100% { transform: translate(-50%, -50%) scale(0.9); opacity: 0; }
+}
+
+@keyframes dice-toss {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  28% { transform: translate3d(0, -14px, 0) scale(1.12); }
+  68% { transform: translate3d(0, -3px, 0) scale(1.03); }
+  86% { transform: translate3d(0, 2px, 0) scale(0.97); }
+  100% { transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes dice-shadow-toss {
+  0% { transform: scale(1); opacity: 0.28; }
+  32% { transform: scale(0.68); opacity: 0.12; }
+  75% { transform: scale(0.94); opacity: 0.24; }
+  100% { transform: scale(1); opacity: 0.28; }
+}
+
+.animate-board-shake {
+  animation: board-shake 0.55s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+.animate-bomb-burst {
+  animation: bomb-burst 1s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-dice-toss {
+  animation: dice-toss 0.66s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-dice-shadow-toss {
+  animation: dice-shadow-toss 0.66s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
