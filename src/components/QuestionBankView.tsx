@@ -1,5 +1,15 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Lock, Pencil, Plus, RotateCcw, Save, Search, Trash2, X } from 'lucide-react';
+import {
+  Check,
+  FileSpreadsheet,
+  Lock,
+  Pencil,
+  Plus,
+  Save,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { DIFFICULTY_LABELS, TOPIC_SHORT_LABELS } from '../data/boardConfig';
 import {
   DifficultyFilter,
@@ -8,6 +18,9 @@ import {
   QuestionTopic,
   TopicCategory,
 } from '../types/game';
+import { GoogleSheetsPanel } from './GoogleSheetsPanel';
+import { MathText } from './MathText';
+import type { PublicSheetPreview } from '../services/googleSheetQuestionService';
 
 export interface QuestionDraft {
   category: QuestionTopic;
@@ -24,7 +37,8 @@ interface QuestionBankViewProps {
   onCreateQuestion: (draft: QuestionDraft) => Promise<void>;
   onUpdateQuestion: (id: string, draft: QuestionDraft) => Promise<void>;
   onDeleteQuestion: (id: string) => Promise<void>;
-  onResetQuestions: () => Promise<void>;
+  onImportQuestions: (drafts: QuestionDraft[], mode: 'append' | 'replace') => Promise<void>;
+  onFetchPublicSheet: (sheetUrl: string, sheetName?: string) => Promise<PublicSheetPreview>;
   onLogout: () => void;
 }
 
@@ -61,13 +75,15 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
   onCreateQuestion,
   onUpdateQuestion,
   onDeleteQuestion,
-  onResetQuestions,
+  onImportQuestions,
+  onFetchPublicSheet,
   onLogout,
 }) => {
   const [topicFilter, setTopicFilter] = useState<TopicCategory>('all');
   const [difficultyFilter, setDifficultyFilter] = useState<DifficultyFilter>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
+  const [showSheetsPanel, setShowSheetsPanel] = useState<boolean>(false);
   const [isCreating, setIsCreating] = useState<boolean>(false);
   const [newDraft, setNewDraft] = useState<QuestionDraft>(EMPTY_DRAFT);
 
@@ -75,28 +91,66 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
   const [editDraft, setEditDraft] = useState<QuestionDraft>(EMPTY_DRAFT);
 
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [confirmReset, setConfirmReset] = useState<boolean>(false);
 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [savedId, setSavedId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
+  const questionCodeMap = useMemo(() => {
+    const counters: Record<string, number> = {};
+    const prefixes: Record<DifficultyLevel, string> = {
+      mudah: 'M',
+      sedang: 'S',
+      sulit: 'SS',
+    };
+    const map = new Map<string, string>();
+    for (const q of questions) {
+      const key = `${q.category}:${q.difficulty}`;
+      counters[key] = (counters[key] ?? 0) + 1;
+      const num = String(counters[key]).padStart(2, '0');
+      map.set(q.id, `${prefixes[q.difficulty]}${num}`);
+    }
+    return map;
+  }, [questions]);
+
+  const difficultyCounts = useMemo(() => {
+    const counts: Record<DifficultyLevel, number> = {
+      mudah: 0,
+      sedang: 0,
+      sulit: 0,
+    };
+    for (const q of questions) {
+      if (topicFilter === 'all' || q.category === topicFilter) {
+        counts[q.difficulty] += 1;
+      }
+    }
+    return counts;
+  }, [questions, topicFilter]);
+
   const filteredQuestions = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-    return questions.filter((q, idx) => {
-      const matchTopic = topicFilter === 'all' || q.category === topicFilter;
-      const matchDiff = difficultyFilter === 'all' || q.difficulty === difficultyFilter;
-      if (!matchTopic || !matchDiff) return false;
-      if (!query) return true;
-      const numStr = String(idx + 1);
-      return (
-        numStr === query ||
-        q.prompt.toLowerCase().includes(query) ||
-        (q.equation && q.equation.toLowerCase().includes(query)) ||
-        q.options.some((opt) => opt.toLowerCase().includes(query))
-      );
-    });
-  }, [questions, topicFilter, difficultyFilter, searchQuery]);
+    const diffOrder: Record<DifficultyLevel, number> = {
+      mudah: 0,
+      sedang: 1,
+      sulit: 2,
+    };
+
+    return questions
+      .filter((q) => {
+        const matchTopic = topicFilter === 'all' || q.category === topicFilter;
+        const matchDiff = difficultyFilter === 'all' || q.difficulty === difficultyFilter;
+        if (!matchTopic || !matchDiff) return false;
+        if (!query) return true;
+        const code = (questionCodeMap.get(q.id) ?? '').toLowerCase();
+        return (
+          code.includes(query) ||
+          q.prompt.toLowerCase().includes(query) ||
+          (q.equation && q.equation.toLowerCase().includes(query)) ||
+          q.options.some((opt) => opt.toLowerCase().includes(query))
+        );
+      })
+      .sort((a, b) => diffOrder[a.difficulty] - diffOrder[b.difficulty]);
+  }, [questions, topicFilter, difficultyFilter, searchQuery, questionCodeMap]);
 
   const validateDraft = (draft: QuestionDraft): string | null => {
     if (!draft.prompt.trim()) return 'Teks pertanyaan wajib diisi.';
@@ -181,19 +235,6 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
     }
   };
 
-  const handleResetAll = async () => {
-    setBusyId('reset');
-    setFormError(null);
-    try {
-      await onResetQuestions();
-      setConfirmReset(false);
-    } catch (error) {
-      setFormError(error instanceof Error ? error.message : 'Gagal memulihkan soal bawaan.');
-    } finally {
-      setBusyId(null);
-    }
-  };
-
   const renderDraftForm = (
     draft: QuestionDraft,
     setDraft: React.Dispatch<React.SetStateAction<QuestionDraft>>,
@@ -261,9 +302,14 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
             type="text"
             value={draft.equation}
             onChange={(e) => setDraft((d) => ({ ...d, equation: e.target.value }))}
-            placeholder="Contoh: 2x + 5 = 13"
+            placeholder="Contoh: 2x + 5 = 13, 3/4, atau 27^(2/3)"
             className="w-full min-h-[40px] px-3 py-2 rounded-lg border border-slate-200 bg-white font-math text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
           />
+          {(draft.equation.includes('^') || draft.equation.includes('/')) && (
+            <p className="text-xs text-slate-600 font-math pt-1">
+              Pratinjau: <MathText text={draft.equation} />
+            </p>
+          )}
         </div>
 
         <div className="space-y-1">
@@ -366,6 +412,19 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
+            onClick={() => setShowSheetsPanel((v) => !v)}
+            className={`min-h-[40px] px-3.5 py-2 rounded-lg border text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+              showSheetsPanel
+                ? 'border-emerald-600 bg-emerald-50 text-emerald-900'
+                : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+            }`}
+          >
+            <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
+            <span>Google Sheets</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => {
               setFormError(null);
               setEditingId(null);
@@ -376,36 +435,6 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
             <Plus className="w-4 h-4" />
             <span>Tambah Soal</span>
           </button>
-
-          {!confirmReset ? (
-            <button
-              type="button"
-              onClick={() => setConfirmReset(true)}
-              className="min-h-[40px] px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs sm:text-sm font-medium text-slate-700 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Pulihkan 120 Soal</span>
-            </button>
-          ) : (
-            <div className="inline-flex items-center gap-1.5 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1">
-              <span className="text-xs font-medium text-rose-900">Pulihkan bawaan?</span>
-              <button
-                type="button"
-                disabled={busyId === 'reset'}
-                onClick={handleResetAll}
-                className="px-2 py-1 rounded bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold"
-              >
-                Ya
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmReset(false)}
-                className="px-2 py-1 rounded bg-white border border-slate-200 text-slate-700 text-xs font-medium"
-              >
-                Batal
-              </button>
-            </div>
-          )}
 
           <button
             type="button"
@@ -425,6 +454,15 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
         >
           {formError}
         </div>
+      )}
+
+      {showSheetsPanel && (
+        <GoogleSheetsPanel
+          mode="questions"
+          questions={questions}
+          onImportQuestions={onImportQuestions}
+          onFetchPublicSheet={onFetchPublicSheet}
+        />
       )}
 
       {/* Create New Question Panel */}
@@ -479,7 +517,9 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {DIFFICULTY_LABELS[d]}
+                {d === 'all'
+                  ? 'Semua'
+                  : `${DIFFICULTY_LABELS[d]} (${difficultyCounts[d]})`}
               </button>
             ))}
           </div>
@@ -492,7 +532,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari soal, persamaan, atau nomor soal..."
+              placeholder="Cari soal, persamaan, atau kode soal (M01, S01, SS01)..."
               aria-label="Cari soal"
               className="w-full min-h-[40px] pl-9 pr-3 py-2 rounded-lg border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-indigo-500 focus:outline-none text-sm text-slate-900"
             />
@@ -518,7 +558,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
       ) : (
         <div className="space-y-4">
           {filteredQuestions.map((q) => {
-            const globalIndex = questions.findIndex((item) => item.id === q.id) + 1;
+            const questionCode = questionCodeMap.get(q.id) ?? q.id;
             const isEditing = editingId === q.id;
             const isConfirmingDelete = confirmDeleteId === q.id;
             const isBusy = busyId === q.id;
@@ -530,6 +570,13 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                   ? 'text-amber-700'
                   : 'text-rose-700';
 
+            const codeBadgeClass =
+              q.difficulty === 'mudah'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : q.difficulty === 'sedang'
+                  ? 'bg-amber-50 border-amber-200 text-amber-800'
+                  : 'bg-rose-50 border-rose-200 text-rose-800';
+
             return (
               <article
                 key={q.id}
@@ -539,7 +586,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                   <div className="space-y-3">
                     <div className="flex items-center justify-between">
                       <span className="font-math text-xs font-semibold text-indigo-700">
-                        Mengedit Soal {String(globalIndex).padStart(3, '0')}
+                        Mengedit Soal {questionCode}
                       </span>
                     </div>
                     {renderDraftForm(
@@ -559,8 +606,10 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                     {/* Metadata & Edit/Delete Actions */}
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
                       <div className="flex items-center gap-2">
-                        <span className="font-math font-semibold text-slate-900 tabular-nums">
-                          Soal {String(globalIndex).padStart(3, '0')}
+                        <span
+                          className={`font-math font-bold px-2 py-0.5 rounded-md border tabular-nums ${codeBadgeClass}`}
+                        >
+                          {questionCode}
                         </span>
                         <span aria-hidden="true">·</span>
                         <span>{TOPIC_SHORT_LABELS[q.category]}</span>
@@ -621,12 +670,12 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                     {/* Question Prompt & Equation */}
                     <div className="space-y-2.5">
                       <p className="text-sm sm:text-base font-medium text-slate-900 leading-relaxed">
-                        {q.prompt}
+                        <MathText text={q.prompt} />
                       </p>
                       {q.equation && (
                         <div className="px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 inline-block">
                           <span className="font-math text-sm sm:text-base font-semibold text-slate-900">
-                            {q.equation}
+                            <MathText text={q.equation} />
                           </span>
                         </div>
                       )}
@@ -649,7 +698,9 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                               <span className="font-math text-xs font-semibold text-slate-500 shrink-0">
                                 {OPTION_LETTERS[idx]}.
                               </span>
-                              <span className="font-math truncate">{opt}</span>
+                              <span className="font-math leading-snug py-0.5 break-words">
+                                <MathText text={opt} />
+                              </span>
                             </div>
                             {isKey && <Check className="w-4 h-4 text-emerald-700 shrink-0" />}
                           </div>
@@ -665,7 +716,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                       <div
                         className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg"
                         role="group"
-                        aria-label={`Pilih kunci jawaban untuk soal ${globalIndex}`}
+                        aria-label={`Pilih kunci jawaban untuk soal ${questionCode}`}
                       >
                         {OPTION_LETTERS.map((letter, idx) => {
                           const typedIdx = idx as 0 | 1 | 2 | 3;
@@ -688,7 +739,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                         })}
                       </div>
                       <span className="text-xs font-math text-emerald-800 font-semibold">
-                        ({OPTION_LETTERS[q.correctIndex]}: {q.options[q.correctIndex]})
+                        ({OPTION_LETTERS[q.correctIndex]}: <MathText text={q.options[q.correctIndex]} />)
                       </span>
                     </div>
                   </>

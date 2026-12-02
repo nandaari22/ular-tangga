@@ -21,8 +21,8 @@ export const RulesView: React.FC = () => {
     },
     {
       icon: Sparkles,
-      title: '04. Kotak Soal (x=?) Bergerak Acak & Penalti Salah',
-      desc: 'Jumlah kotak soal bertanda x=? mengikuti level (25 kotak di Mudah, 30 di Sedang, 40 di Sulit) dan berpindah acak tiap putaran lempar dadu bergiliran. Menjawab benar memberi bonus +2 langkah maju dan poin; jika salah atau waktu habis, mundur 2–3 kotak dan poin berkurang.',
+      title: '04. Kotak Harta Karun Bergerak Acak & Penalti Salah',
+      desc: 'Jumlah kotak bergambar peti harta karun mengikuti level (25 kotak di Mudah, 30 di Sedang, 40 di Sulit) dan berpindah acak tiap putaran lempar dadu bergiliran. Menjawab benar memberi bonus +2 langkah maju dan poin; jika salah, mundur 2–3 kotak dan poin berkurang.',
     },
     {
       icon: Bomb,
@@ -32,7 +32,7 @@ export const RulesView: React.FC = () => {
     {
       icon: Gauge,
       title: '06. Aturan Level Kesulitan & Ular/Tangga Pindah Acak',
-      desc: 'Level Sedang memindahkan 1 ular secara acak tiap putaran penuh dengan batas waktu soal 2 menit 30 detik. Level Sulit memindahkan 2 ular dan 1 tangga secara acak dengan batas waktu 1 menit.',
+      desc: 'Semua level (Mudah, Sedang, dan Sulit) tidak memiliki batas waktu pengerjaan soal (Tanpa batas waktu). Level Sedang memindahkan 1 ular secara acak tiap putaran penuh, sedangkan Level Sulit memindahkan 2 ular dan 1 tangga secara acak.',
     },
     {
       icon: Flag,

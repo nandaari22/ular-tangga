@@ -1,0 +1,169 @@
+{
+  "entities": {
+    "Room": {
+      "title": "Multiplayer Game Room",
+      "description": "Synchronized state for a 1-10 device online Ular Tangga Matematika Kelas 8 room, including players, board links, active quiz challenge, turn logs, and room chat messages.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9]+$",
+          "description": "Unique uppercase room join code."
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the room host."
+        },
+        "hostPlayerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Player ID of the room host."
+        },
+        "phase": {
+          "type": "string",
+          "enum": ["LOBBY", "PLAYING", "GAME_OVER"],
+          "description": "Current lifecycle phase of the room."
+        },
+        "topic": {
+          "type": "string",
+          "enum": ["all", "plsv", "pangkat", "pythagoras"],
+          "description": "Selected Grade 8 math topic filter."
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["mudah", "sedang", "sulit"],
+          "description": "Selected difficulty level."
+        },
+        "players": {
+          "type": "array",
+          "description": "Ordered list of up to 10 connected player objects."
+        },
+        "playerUids": {
+          "type": "array",
+          "description": "Bounded list of Firebase Auth UIDs belonging to room members (max 10)."
+        },
+        "currentPlayerIndex": {
+          "type": "integer",
+          "description": "Zero-based index of the active player turn."
+        },
+        "diceValue": {
+          "type": "integer",
+          "description": "Last rolled dice face (1-6)."
+        },
+        "highlightedTile": {
+          "type": "integer",
+          "description": "Currently highlighted board tile (1-100) or null."
+        },
+        "explodingBombTile": {
+          "type": "integer",
+          "description": "Tile currently showing a bomb explosion or null."
+        },
+        "bombTiles": {
+          "type": "array",
+          "description": "Active bomb tile indices on the 10x10 board."
+        },
+        "bonusTiles": {
+          "type": "array",
+          "description": "Active treasure chest quiz tile indices on the 10x10 board."
+        },
+        "boardLinks": {
+          "type": "array",
+          "description": "Active snake and ladder links on the board."
+        },
+        "shiftedLinkIds": {
+          "type": "array",
+          "description": "IDs of snakes/ladders that relocated on the current round."
+        },
+        "activeChallenge": {
+          "type": "object",
+          "description": "Active ladder/treasure quiz challenge state or null."
+        },
+        "lastMove": {
+          "type": "object",
+          "description": "Latest dice movement animation payload or null."
+        },
+        "turnLogs": {
+          "type": "array",
+          "description": "Recent turn history entries (max 10)."
+        },
+        "turnNotice": {
+          "type": "object",
+          "description": "Latest turn handoff banner payload or null."
+        },
+        "chatMessages": {
+          "type": "array",
+          "description": "Bounded list of up to 30 room chat messages (text maxLength 220)."
+        },
+        "winnerId": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Winning player ID once phase is GAME_OVER, or null."
+        },
+        "stateVersion": {
+          "type": "integer",
+          "description": "Monotonically incremented state version."
+        },
+        "usedQuestionIds": {
+          "type": "array",
+          "description": "IDs of questions already asked in this match."
+        },
+        "lastQuestionId": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Most recently asked question ID or null."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-update timestamp."
+        }
+      },
+      "required": [
+        "code",
+        "hostUid",
+        "hostPlayerId",
+        "phase",
+        "topic",
+        "difficulty",
+        "players",
+        "playerUids",
+        "currentPlayerIndex",
+        "diceValue",
+        "highlightedTile",
+        "explodingBombTile",
+        "bombTiles",
+        "bonusTiles",
+        "boardLinks",
+        "shiftedLinkIds",
+        "activeChallenge",
+        "lastMove",
+        "turnLogs",
+        "turnNotice",
+        "winnerId",
+        "stateVersion",
+        "usedQuestionIds",
+        "lastQuestionId",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/rooms/{roomCode}": {
+      "schema": {
+        "$ref": "#/entities/Room"
+      },
+      "description": "Stores live state and bounded room chat messages for each online multiplayer game room."
+    }
+  }
+}

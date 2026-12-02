@@ -7,6 +7,7 @@ interface DiceWidgetProps {
   disabled: boolean;
   playerName: string;
   isBotTurn: boolean;
+  waitingMessage?: string;
   onRoll: () => void;
 }
 
@@ -69,6 +70,7 @@ export const DiceWidget: React.FC<DiceWidgetProps> = ({
   disabled,
   playerName,
   isBotTurn,
+  waitingMessage,
   onRoll,
 }) => {
   const safeVal = value >= 1 && value <= 6 ? value : 1;
@@ -206,7 +208,7 @@ export const DiceWidget: React.FC<DiceWidgetProps> = ({
         </button>
         <p className="mt-1.5 text-xs text-slate-500 truncate">
           {isBotTurn
-            ? 'Giliran komputer berjalan otomatis'
+            ? waitingMessage || 'Giliran komputer berjalan otomatis'
             : 'Tekan tombol atau Spasi untuk melempar'}
         </p>
       </div>

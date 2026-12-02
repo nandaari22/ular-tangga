@@ -3,11 +3,14 @@ import dotenv from 'dotenv';
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import fs from 'fs';
+import http from 'http';
 import path from 'path';
 import { QUESTIONS_PANGKAT } from './src/data/questionsPangkat.ts';
 import { QUESTIONS_PLSV } from './src/data/questionsPlsv.ts';
 import { QUESTIONS_PYTHAGORAS } from './src/data/questionsPythagoras.ts';
 import type { DifficultyLevel, PLSVQuestion, QuestionTopic } from './src/types/game.ts';
+import { fetchQuestionsFromPublicSpreadsheet } from './server/publicSheetService.ts';
+import { attachRoomWebSocketServer } from './server/roomManager.ts';
 
 dotenv.config();
 
@@ -18,7 +21,9 @@ const SESSION_SECRET =
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const QUESTIONS_FILE = path.resolve(DATA_DIR, 'questions.json');
+const SEED_VERSION_FILE = path.resolve(DATA_DIR, 'seed-version.json');
 const ADMIN_AUTH_FILE = path.resolve(DATA_DIR, 'admin-auth.json');
+const CURRENT_SEED_VERSION = 5;
 
 const SEED_QUESTIONS: PLSVQuestion[] = [
   ...QUESTIONS_PLSV,
@@ -41,22 +46,55 @@ function ensureDataDir() {
   }
 }
 
+function getStoredSeedVersion(): number {
+  if (!fs.existsSync(SEED_VERSION_FILE)) return 1;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(SEED_VERSION_FILE, 'utf8')) as {
+      version?: unknown;
+    };
+    return typeof parsed.version === 'number' ? parsed.version : 1;
+  } catch {
+    return 1;
+  }
+}
+
+function writeSeedVersion(version: number) {
+  ensureDataDir();
+  fs.writeFileSync(
+    SEED_VERSION_FILE,
+    JSON.stringify({ version, updatedAt: new Date().toISOString() }, null, 2),
+    'utf8'
+  );
+}
+
 function loadQuestions(): PLSVQuestion[] {
   ensureDataDir();
   if (!fs.existsSync(QUESTIONS_FILE)) {
     fs.writeFileSync(QUESTIONS_FILE, JSON.stringify(SEED_QUESTIONS, null, 2), 'utf8');
+    writeSeedVersion(CURRENT_SEED_VERSION);
     return [...SEED_QUESTIONS];
   }
   try {
     const raw = fs.readFileSync(QUESTIONS_FILE, 'utf8');
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
-      return parsed as PLSVQuestion[];
+      const existingList = parsed as PLSVQuestion[];
+      if (getStoredSeedVersion() < CURRENT_SEED_VERSION) {
+        const customQuestions = existingList.filter(
+          (q) => !/^(plsv|pkt|pyt)-[msh]-\d+$/.test(q.id)
+        );
+        const merged = [...customQuestions, ...SEED_QUESTIONS];
+        fs.writeFileSync(QUESTIONS_FILE, JSON.stringify(merged, null, 2), 'utf8');
+        writeSeedVersion(CURRENT_SEED_VERSION);
+        return merged;
+      }
+      return existingList;
     }
   } catch {
     // Fall back to seed if file is corrupted
   }
   fs.writeFileSync(QUESTIONS_FILE, JSON.stringify(SEED_QUESTIONS, null, 2), 'utf8');
+  writeSeedVersion(CURRENT_SEED_VERSION);
   return [...SEED_QUESTIONS];
 }
 
@@ -420,15 +458,99 @@ app.delete('/api/admin/questions/:id', requireAdmin, (req: Request, res: Respons
 
 app.post('/api/admin/questions/reset', requireAdmin, (_req: Request, res: Response) => {
   saveQuestions(SEED_QUESTIONS);
+  writeSeedVersion(CURRENT_SEED_VERSION);
   res.json({ questions: SEED_QUESTIONS });
 });
 
+app.post('/api/admin/questions/import', requireAdmin, (req: Request, res: Response) => {
+  const mode = req.body?.mode === 'replace' ? 'replace' : 'append';
+  const rawList = req.body?.questions;
+  if (!Array.isArray(rawList) || rawList.length === 0) {
+    res.status(400).json({ error: 'Daftar soal untuk diimpor tidak boleh kosong.' });
+    return;
+  }
+  if (rawList.length > 500) {
+    res.status(400).json({ error: 'Maksimal 500 soal per sekali impor.' });
+    return;
+  }
+
+  const imported: PLSVQuestion[] = [];
+  for (let i = 0; i < rawList.length; i++) {
+    const validated = validateQuestionBody(rawList[i]);
+    if (!validated.valid) {
+      res.status(400).json({ error: `Baris ${i + 1}: ${validated.error}` });
+      return;
+    }
+    imported.push({
+      id: `sheet-${Date.now()}-${i}-${crypto.randomBytes(2).toString('hex')}`,
+      ...validated.data,
+    });
+  }
+
+  const current = loadQuestions();
+  const next = mode === 'replace' ? imported : [...imported, ...current];
+  saveQuestions(next);
+  res.json({ importedCount: imported.length, questions: next });
+});
+
+app.post('/api/admin/questions/public-sheet', requireAdmin, async (req: Request, res: Response) => {
+  const sheetUrl = typeof req.body?.sheetUrl === 'string' ? req.body.sheetUrl.trim() : '';
+  const sheetName = typeof req.body?.sheetName === 'string' ? req.body.sheetName.trim() : '';
+  const googleAccessTokenHeader = req.headers['x-google-access-token'];
+  const googleAccessToken =
+    typeof googleAccessTokenHeader === 'string' ? googleAccessTokenHeader.trim() : '';
+
+  if (!sheetUrl) {
+    res.status(400).json({ error: 'URL atau ID Google Sheet wajib diisi.' });
+    return;
+  }
+
+  try {
+    const result = await fetchQuestionsFromPublicSpreadsheet({
+      sheetUrl,
+      sheetName: sheetName || undefined,
+      googleAccessToken: googleAccessToken || undefined,
+    });
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({
+      error:
+        err instanceof Error
+          ? err.message
+          : 'Gagal mengambil data soal dari Google Sheet.',
+    });
+  }
+});
+
 async function startServer() {
+  const httpServer = http.createServer(app);
+  attachRoomWebSocketServer(httpServer, loadQuestions);
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
+    const isHmrDisabled = process.env.DISABLE_HMR === 'true';
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        ws: isHmrDisabled ? false : { server: httpServer },
+      },
       appType: 'spa',
+      plugins: isHmrDisabled
+        ? [
+            {
+              name: 'disable-hmr-client-ws',
+              enforce: 'post',
+              transform(code, id) {
+                if (id.endsWith('vite/dist/client/client.mjs')) {
+                  return code.replace(
+                    /let wsTransport = createWebSocketModuleRunnerTransport\(\{[\s\S]*?pingInterval:\s*hmrTimeout\s*\}\);/,
+                    'let wsTransport = { async connect() {}, async disconnect() {}, send() {} };'
+                  );
+                }
+              },
+            },
+          ]
+        : [],
     });
     app.use(vite.middlewares);
   } else {
@@ -439,7 +561,7 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Server running on http://0.0.0.0:${PORT}`);
   });
 }

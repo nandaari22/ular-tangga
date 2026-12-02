@@ -1,0 +1,338 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string &&
+        id.size() >= 1 &&
+        id.size() <= 128 &&
+        id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomCode(code) {
+      return code is string &&
+        code.size() >= 4 &&
+        code.size() <= 12 &&
+        code.matches('^[A-Z0-9]+$');
+    }
+
+    function isValidTopic(topic) {
+      return topic in ['all', 'plsv', 'pangkat', 'pythagoras'];
+    }
+
+    function isValidDifficulty(diff) {
+      return diff in ['mudah', 'sedang', 'sulit'];
+    }
+
+    function isValidPhase(phase) {
+      return phase in ['LOBBY', 'PLAYING', 'GAME_OVER'];
+    }
+
+    function isValidTileOrNull(val) {
+      return val == null || (val is int && val >= 1 && val <= 100);
+    }
+
+    function isValidChatMessage(msg) {
+      return msg is map &&
+        msg.id is string &&
+        msg.id.size() >= 1 &&
+        msg.id.size() <= 64 &&
+        msg.senderId is string &&
+        msg.senderId.size() >= 1 &&
+        msg.senderId.size() <= 64 &&
+        msg.senderName is string &&
+        msg.senderName.size() >= 1 &&
+        msg.senderName.size() <= 64 &&
+        msg.text is string &&
+        msg.text.size() >= 1 &&
+        msg.text.size() <= 500;
+    }
+
+    function isValidRoom(data, roomCode) {
+      return data.keys().hasAll([
+          'code',
+          'hostUid',
+          'hostPlayerId',
+          'phase',
+          'topic',
+          'difficulty',
+          'players',
+          'currentPlayerIndex',
+          'diceValue',
+          'highlightedTile',
+          'explodingBombTile',
+          'bombTiles',
+          'bonusTiles',
+          'boardLinks',
+          'shiftedLinkIds',
+          'activeChallenge',
+          'lastMove',
+          'turnLogs',
+          'turnNotice',
+          'winnerId',
+          'stateVersion',
+          'usedQuestionIds',
+          'lastQuestionId',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'code',
+          'hostUid',
+          'hostPlayerId',
+          'phase',
+          'topic',
+          'difficulty',
+          'players',
+          'playerUids',
+          'currentPlayerIndex',
+          'diceValue',
+          'highlightedTile',
+          'explodingBombTile',
+          'bombTiles',
+          'bonusTiles',
+          'boardLinks',
+          'shiftedLinkIds',
+          'activeChallenge',
+          'lastMove',
+          'turnLogs',
+          'turnNotice',
+          'chatMessages',
+          'winnerId',
+          'stateVersion',
+          'usedQuestionIds',
+          'lastQuestionId',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidRoomCode(data.code) &&
+        data.code == roomCode &&
+        data.hostUid is string &&
+        data.hostUid.size() >= 1 &&
+        data.hostUid.size() <= 128 &&
+        data.hostPlayerId is string &&
+        data.hostPlayerId.size() >= 1 &&
+        data.hostPlayerId.size() <= 64 &&
+        isValidPhase(data.phase) &&
+        isValidTopic(data.topic) &&
+        isValidDifficulty(data.difficulty) &&
+        data.players is list &&
+        data.players.size() >= 1 &&
+        data.players.size() <= 10 &&
+        data.players[0] is map &&
+        (!('playerUids' in data) || (
+          data.playerUids is list &&
+          data.playerUids.size() >= 1 &&
+          data.playerUids.size() <= 10 &&
+          data.playerUids[0] is string &&
+          data.playerUids[0].size() >= 1 &&
+          data.playerUids[0].size() <= 128
+        )) &&
+        data.currentPlayerIndex is int &&
+        data.currentPlayerIndex >= 0 &&
+        data.currentPlayerIndex < data.players.size() &&
+        data.diceValue is int &&
+        data.diceValue >= 1 &&
+        data.diceValue <= 6 &&
+        isValidTileOrNull(data.highlightedTile) &&
+        isValidTileOrNull(data.explodingBombTile) &&
+        data.bombTiles is list &&
+        data.bombTiles.size() <= 40 &&
+        data.bonusTiles is list &&
+        data.bonusTiles.size() <= 40 &&
+        data.boardLinks is list &&
+        data.boardLinks.size() <= 40 &&
+        data.shiftedLinkIds is list &&
+        data.shiftedLinkIds.size() <= 40 &&
+        (data.activeChallenge == null || data.activeChallenge is map) &&
+        (data.lastMove == null || data.lastMove is map) &&
+        data.turnLogs is list &&
+        data.turnLogs.size() <= 12 &&
+        (data.turnNotice == null || data.turnNotice is map) &&
+        (!('chatMessages' in data) || (
+          data.chatMessages is list &&
+          data.chatMessages.size() <= 30 &&
+          (data.chatMessages.size() == 0 || isValidChatMessage(data.chatMessages[data.chatMessages.size() - 1]))
+        )) &&
+        (data.winnerId == null || (data.winnerId is string && data.winnerId.size() <= 64)) &&
+        data.stateVersion is int &&
+        data.stateVersion >= 1 &&
+        data.usedQuestionIds is list &&
+        data.usedQuestionIds.size() <= 500 &&
+        (data.lastQuestionId == null || (data.lastQuestionId is string && data.lastQuestionId.size() <= 64)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isImmutableRoomMetadataValid(roomCode) {
+      return incoming().code == existing().code &&
+        incoming().code == roomCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+    }
+
+    function isJoinRoomAction() {
+      return existing().phase == 'LOBBY' &&
+        existing().players.size() < 10 &&
+        request.auth.uid in incoming().playerUids &&
+        incoming().players.size() == existing().players.size() + 1 &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'players',
+          'playerUids',
+          'updatedAt'
+        ]);
+    }
+
+    function isLeaveRoomAction() {
+      return request.auth.uid in existing().playerUids &&
+        incoming().players.size() < existing().players.size() &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'players',
+          'playerUids',
+          'hostUid',
+          'hostPlayerId',
+          'currentPlayerIndex',
+          'updatedAt'
+        ]);
+    }
+
+    function isUpdateSettingsAction() {
+      return existing().hostUid == request.auth.uid &&
+        existing().phase == 'LOBBY' &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'topic',
+          'difficulty',
+          'stateVersion',
+          'updatedAt'
+        ]);
+    }
+
+    function isUpdatePlayerNameAction() {
+      return isSignedIn() &&
+        existing().phase == 'LOBBY' &&
+        incoming().players.size() == existing().players.size() &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'players',
+          'updatedAt'
+        ]);
+    }
+
+    function isHostStartOrResetAction() {
+      return existing().hostUid == request.auth.uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'phase',
+          'players',
+          'currentPlayerIndex',
+          'diceValue',
+          'highlightedTile',
+          'explodingBombTile',
+          'boardLinks',
+          'shiftedLinkIds',
+          'bonusTiles',
+          'bombTiles',
+          'activeChallenge',
+          'lastMove',
+          'winnerId',
+          'turnNotice',
+          'turnLogs',
+          'chatMessages',
+          'usedQuestionIds',
+          'lastQuestionId',
+          'stateVersion',
+          'updatedAt'
+        ]);
+    }
+
+    function isGameplayTurnAction() {
+      return existing().phase == 'PLAYING' &&
+        (request.auth.uid in existing().playerUids || existing().hostUid == request.auth.uid) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'phase',
+          'players',
+          'currentPlayerIndex',
+          'diceValue',
+          'highlightedTile',
+          'explodingBombTile',
+          'boardLinks',
+          'shiftedLinkIds',
+          'bonusTiles',
+          'bombTiles',
+          'activeChallenge',
+          'lastMove',
+          'winnerId',
+          'turnNotice',
+          'turnLogs',
+          'usedQuestionIds',
+          'lastQuestionId',
+          'stateVersion',
+          'updatedAt'
+        ]);
+    }
+
+    function isRoomChatAction() {
+      return isSignedIn() &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'chatMessages',
+          'updatedAt'
+        ]) &&
+        incoming().chatMessages is list &&
+        incoming().chatMessages.size() <= 30 &&
+        (incoming().chatMessages.size() == 0 || isValidChatMessage(incoming().chatMessages[incoming().chatMessages.size() - 1]));
+    }
+
+    match /rooms/{roomCode} {
+      allow get: if isSignedIn() && isValidId(roomCode) && isValidRoomCode(roomCode);
+      allow list: if isSignedIn() && resource.data.phase == 'PLAYING';
+
+      allow create: if isSignedIn() &&
+        isValidId(roomCode) &&
+        isValidRoom(incoming(), roomCode) &&
+        incoming().hostUid == request.auth.uid &&
+        incoming().phase == 'LOBBY' &&
+        incoming().players.size() == 1 &&
+        incoming().playerUids.size() == 1 &&
+        incoming().playerUids[0] == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn() &&
+        isValidId(roomCode) &&
+        isValidRoom(incoming(), roomCode) &&
+        isImmutableRoomMetadataValid(roomCode) &&
+        (
+          isJoinRoomAction() ||
+          isLeaveRoomAction() ||
+          isUpdateSettingsAction() ||
+          isUpdatePlayerNameAction() ||
+          isHostStartOrResetAction() ||
+          isGameplayTurnAction() ||
+          isRoomChatAction()
+        );
+
+      allow delete: if isSignedIn() &&
+        isValidId(roomCode) &&
+        existing().hostUid == request.auth.uid;
+    }
+  }
+}

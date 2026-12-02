@@ -68,6 +68,34 @@ export const PlayerTokenIcon: React.FC<PlayerTokenIconProps> = ({
           <path d="M16 9L21 16L16 23L11 16L16 9Z" fill="#FFFFFF" fillOpacity="0.28" />
         </>
       )}
+      {shape === 'star' && (
+        <>
+          <path
+            d="M16 3.5L19.7 11.1L28 12.3L22 18.1L23.4 26.4L16 22.5L8.6 26.4L10 18.1L4 12.3L12.3 11.1L16 3.5Z"
+            fill={colorHex}
+            stroke="#FFFFFF"
+            strokeWidth="2.2"
+            strokeLinejoin="round"
+          />
+          <circle cx="16" cy="16" r="3" fill="#FFFFFF" fillOpacity="0.3" />
+        </>
+      )}
+      {shape === 'hexagon' && (
+        <>
+          <path
+            d="M16 3.5L27 9.8V22.2L16 28.5L5 22.2V9.8L16 3.5Z"
+            fill={colorHex}
+            stroke="#FFFFFF"
+            strokeWidth="2.4"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M16 9.5L21.5 12.7V19.3L16 22.5L10.5 19.3V12.7L16 9.5Z"
+            fill="#FFFFFF"
+            fillOpacity="0.25"
+          />
+        </>
+      )}
     </svg>
   );
 };

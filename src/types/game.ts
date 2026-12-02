@@ -1,6 +1,6 @@
 export type GameState = 'TITLE_MENU' | 'PLAYING' | 'GAME_OVER';
 
-export type ActiveTab = 'game' | 'bank' | 'rules' | 'stats';
+export type ActiveTab = 'game' | 'treasure' | 'bank' | 'rules' | 'stats';
 
 export type QuestionTopic = 'plsv' | 'pangkat' | 'pythagoras';
 
@@ -10,7 +10,13 @@ export type DifficultyLevel = 'mudah' | 'sedang' | 'sulit';
 
 export type DifficultyFilter = 'all' | DifficultyLevel;
 
-export type PlayerTokenShape = 'circle' | 'triangle' | 'square' | 'diamond';
+export type PlayerTokenShape =
+  | 'circle'
+  | 'triangle'
+  | 'square'
+  | 'diamond'
+  | 'star'
+  | 'hexagon';
 
 export interface TopicStat {
   correct: number;
@@ -31,6 +37,7 @@ export interface Player {
   snakesDodged: number;
   snakesBitten: number;
   bombsHit: number;
+  treasuresHit: number;
   topicStats: Record<QuestionTopic, TopicStat>;
   difficultyStats: Record<DifficultyLevel, TopicStat>;
 }
@@ -68,11 +75,11 @@ export interface TurnLogEntry {
   playerColor: string;
   playerShape: PlayerTokenShape;
   message: string;
-  outcome: 'normal' | 'ladder' | 'snake' | 'shield' | 'bonus' | 'bomb' | 'win';
+  outcome: 'normal' | 'turn' | 'ladder' | 'snake' | 'shield' | 'bonus' | 'bomb' | 'win';
 }
 
 export interface DifficultyRule {
-  level: DifficultyFilter;
+  level: DifficultyLevel;
   label: string;
   correctPoints: number;
   wrongStepsBack: number;
@@ -86,3 +93,81 @@ export interface DifficultyRule {
   summary: string;
 }
 
+export interface RoomPlayer extends Player {
+  uid?: string;
+  connected: boolean;
+  isHost: boolean;
+  lastSeenMs?: number;
+}
+
+export interface ActiveRoomChallenge extends ChallengeContext {
+  playerId: string;
+  playerName: string;
+  startedAt: number;
+  submittedIndex: number | null;
+  timedOut: boolean;
+  isCorrect: boolean | null;
+  revealedCorrectIndex: 0 | 1 | 2 | 3 | null;
+}
+
+export interface RoomLastMove {
+  id: string;
+  playerId: string;
+  playerIndex: number;
+  roll: number;
+  fromTile: number;
+  path: number[];
+  landedTile: number;
+  outcomeType: 'normal' | 'bomb' | 'snake' | 'ladder' | 'bonus' | 'win';
+  finalTile: number;
+  createdAtMs: number;
+}
+
+export interface TurnNoticeState {
+  id: string;
+  playerId: string;
+  playerName: string;
+  playerShape: PlayerTokenShape;
+  playerColor: string;
+  isBot?: boolean;
+}
+
+export interface RoomChatMessage {
+  id: string;
+  senderId: string;
+  senderUid?: string;
+  senderName: string;
+  senderColor: string;
+  senderShape: PlayerTokenShape;
+  text: string;
+  createdAtMs: number;
+}
+
+export type RoomPhase = 'LOBBY' | 'PLAYING' | 'GAME_OVER';
+
+export interface RoomPublicState {
+  code: string;
+  hostUid?: string;
+  hostPlayerId: string;
+  phase: RoomPhase;
+  topic: TopicCategory;
+  difficulty: DifficultyLevel;
+  players: RoomPlayer[];
+  currentPlayerIndex: number;
+  diceValue: number;
+  isRolling: boolean;
+  isMoving: boolean;
+  highlightedTile: number | null;
+  explodingBombTile: number | null;
+  bombTiles: number[];
+  bonusTiles: number[];
+  boardLinks: BoardLink[];
+  shiftedLinkIds: string[];
+  activeChallenge: ActiveRoomChallenge | null;
+  lastMove?: RoomLastMove | null;
+  turnLogs: TurnLogEntry[];
+  turnNotice: TurnNoticeState | null;
+  chatMessages?: RoomChatMessage[];
+  winnerId: string | null;
+  stateVersion: number;
+}

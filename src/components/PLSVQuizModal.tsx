@@ -5,8 +5,14 @@ import {
   formatSecondsClock,
   TOPIC_SHORT_LABELS,
 } from '../data/boardConfig';
-import { ChallengeContext, DifficultyRule, Player } from '../types/game';
+import {
+  ActiveRoomChallenge,
+  ChallengeContext,
+  DifficultyRule,
+  Player,
+} from '../types/game';
 import { soundFX } from '../utils/sound';
+import { MathText } from './MathText';
 import { PlayerTokenIcon } from './PlayerTokenIcon';
 
 interface PLSVQuizModalProps {
@@ -14,6 +20,9 @@ interface PLSVQuizModalProps {
   player: Player;
   difficultyRule: DifficultyRule;
   onComplete: (isCorrect: boolean) => void;
+  onlineChallenge?: ActiveRoomChallenge;
+  onSubmitOnlineAnswer?: (optionIndex: number | null, timedOut?: boolean) => void;
+  onContinueOnline?: () => void;
 }
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
@@ -23,24 +32,50 @@ export const PLSVQuizModal: React.FC<PLSVQuizModalProps> = ({
   player,
   difficultyRule,
   onComplete,
+  onlineChallenge,
+  onSubmitOnlineAnswer,
+  onContinueOnline,
 }) => {
-  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
-  const [timedOut, setTimedOut] = useState<boolean>(false);
-  const [secondsLeft, setSecondsLeft] = useState<number | null>(
-    difficultyRule.timeLimitSeconds
-  );
+  const [localSelectedIndex, setLocalSelectedIndex] = useState<number | null>(null);
+  const [localTimedOut, setLocalTimedOut] = useState<boolean>(false);
+  const isOnline = Boolean(onlineChallenge && onSubmitOnlineAnswer && onContinueOnline);
+
+  const computeInitialSeconds = () => {
+    if (difficultyRule.timeLimitSeconds === null) return null;
+    if (onlineChallenge) {
+      const elapsed = Math.floor((Date.now() - onlineChallenge.startedAt) / 1000);
+      return Math.max(0, difficultyRule.timeLimitSeconds - elapsed);
+    }
+    return difficultyRule.timeLimitSeconds;
+  };
+
+  const [secondsLeft, setSecondsLeft] = useState<number | null>(computeInitialSeconds);
   const [showHint, setShowHint] = useState(false);
 
   const { question, reason, link, tile } = challenge;
-  const hasAnswered = selectedIndex !== null || timedOut;
-  const isCorrect = !timedOut && selectedIndex === question.correctIndex;
+  const selectedIndex = isOnline
+    ? onlineChallenge?.submittedIndex ?? localSelectedIndex
+    : localSelectedIndex;
+  const timedOut = isOnline
+    ? Boolean(onlineChallenge?.timedOut) || localTimedOut
+    : localTimedOut;
+  const effectiveCorrectIndex = isOnline
+    ? onlineChallenge?.revealedCorrectIndex ?? -1
+    : question.correctIndex;
+  const hasAnswered = isOnline
+    ? onlineChallenge?.submittedIndex !== null || Boolean(onlineChallenge?.timedOut)
+    : localSelectedIndex !== null || localTimedOut;
+  const isCorrect = isOnline
+    ? Boolean(onlineChallenge?.isCorrect)
+    : !timedOut && selectedIndex === question.correctIndex;
 
   useEffect(() => {
-    setSelectedIndex(null);
-    setTimedOut(false);
-    setSecondsLeft(difficultyRule.timeLimitSeconds);
+    setLocalSelectedIndex(null);
+    setLocalTimedOut(false);
+    setSecondsLeft(computeInitialSeconds());
     setShowHint(false);
-  }, [challenge, difficultyRule.timeLimitSeconds]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [challenge.tile, challenge.question.id, difficultyRule.timeLimitSeconds]);
 
   useEffect(() => {
     if (difficultyRule.timeLimitSeconds === null || hasAnswered) return;
@@ -50,8 +85,11 @@ export const PLSVQuizModal: React.FC<PLSVQuizModalProps> = ({
         if (prev === null) return null;
         if (prev <= 1) {
           window.clearInterval(timerId);
-          setTimedOut(true);
+          setLocalTimedOut(true);
           soundFX.playWrong();
+          if (isOnline && onSubmitOnlineAnswer) {
+            onSubmitOnlineAnswer(null, true);
+          }
           return 0;
         }
         return prev - 1;
@@ -59,25 +97,45 @@ export const PLSVQuizModal: React.FC<PLSVQuizModalProps> = ({
     }, 1000);
 
     return () => window.clearInterval(timerId);
-  }, [difficultyRule.timeLimitSeconds, hasAnswered]);
+  }, [difficultyRule.timeLimitSeconds, hasAnswered, isOnline, onSubmitOnlineAnswer]);
+
+  const handleSelectOption = (idx: number) => {
+    if (hasAnswered) return;
+    if (isOnline && onSubmitOnlineAnswer) {
+      if (localSelectedIndex !== null) return;
+      setLocalSelectedIndex(idx);
+      onSubmitOnlineAnswer(idx, false);
+    } else {
+      setLocalSelectedIndex(idx);
+    }
+  };
+
+  const handleContinueClick = () => {
+    if (isOnline && onContinueOnline) {
+      onContinueOnline();
+    } else {
+      onComplete(isCorrect);
+    }
+  };
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
       if (hasAnswered) {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          onComplete(isCorrect);
+          handleContinueClick();
         }
         return;
       }
       if (['1', '2', '3', '4'].includes(e.key)) {
         const idx = Number(e.key) - 1;
-        setSelectedIndex(idx);
+        handleSelectOption(idx);
       }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [hasAnswered, isCorrect, onComplete]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasAnswered, isCorrect, isOnline, localSelectedIndex]);
 
   let stakesTitle = `Petak Tantangan ${tile}`;
   let stakesSubtitle = `Benar: +2 langkah & +${difficultyRule.correctPoints} poin · Salah: -${difficultyRule.wrongStepsBack} kotak / -${difficultyRule.wrongPoints} poin`;
@@ -103,12 +161,12 @@ export const PLSVQuizModal: React.FC<PLSVQuizModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-[2px] p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-[2px] p-4 animate-in fade-in duration-200"
       role="dialog"
       aria-modal="true"
       aria-labelledby="plsv-modal-title"
     >
-      <div className="w-full max-w-xl bg-white rounded-2xl border border-slate-200 shadow-xl overflow-hidden">
+      <div className="w-full max-w-xl bg-white rounded-2xl border border-slate-200 shadow-xl overflow-hidden animate-in zoom-in-95 duration-200 ease-out">
         {/* Top Stakes Banner */}
         <div className={`px-6 py-4 border-b flex items-center justify-between gap-4 ${stakesAccent}`}>
           <div className="flex items-center gap-3 min-w-0">
@@ -170,12 +228,12 @@ export const PLSVQuizModal: React.FC<PLSVQuizModalProps> = ({
 
           <div className="space-y-3">
             <p className="text-sm sm:text-base font-medium text-slate-900 leading-relaxed">
-              {question.prompt}
+              <MathText text={question.prompt} />
             </p>
             {question.equation && (
               <div className="px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-center">
                 <span className="font-math text-lg sm:text-xl font-semibold text-slate-900 tracking-tight">
-                  {question.equation}
+                  <MathText text={question.equation} />
                 </span>
               </div>
             )}
@@ -184,7 +242,7 @@ export const PLSVQuizModal: React.FC<PLSVQuizModalProps> = ({
           {showHint && !hasAnswered && (
             <div className="px-4 py-3 rounded-xl bg-amber-50/70 border border-amber-200 text-xs sm:text-sm text-amber-900">
               <span className="font-semibold">Petunjuk: </span>
-              {question.hint}
+              <MathText text={question.hint} />
             </div>
           )}
 
@@ -192,7 +250,8 @@ export const PLSVQuizModal: React.FC<PLSVQuizModalProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {question.options.map((opt, idx) => {
               const isSelected = selectedIndex === idx;
-              const isOptionCorrect = idx === question.correctIndex;
+              const isOptionCorrect = idx === effectiveCorrectIndex;
+              const isWaitingServer = isOnline && localSelectedIndex !== null && !hasAnswered;
 
               let btnStyle =
                 'border-slate-200 bg-white hover:border-indigo-400 hover:bg-indigo-50/40 text-slate-900';
@@ -205,21 +264,25 @@ export const PLSVQuizModal: React.FC<PLSVQuizModalProps> = ({
                 } else {
                   btnStyle = 'border-slate-200 bg-slate-50 text-slate-400';
                 }
+              } else if (isWaitingServer && isSelected) {
+                btnStyle = 'border-indigo-500 bg-indigo-50 text-indigo-950 font-semibold';
               }
 
               return (
                 <button
                   key={idx}
                   type="button"
-                  disabled={hasAnswered}
-                  onClick={() => setSelectedIndex(idx)}
+                  disabled={hasAnswered || isWaitingServer}
+                  onClick={() => handleSelectOption(idx)}
                   className={`min-h-[48px] px-4 py-2.5 rounded-xl border text-left flex items-center justify-between gap-3 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-indigo-600 ${btnStyle}`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <span className="font-math text-xs font-semibold text-slate-500 shrink-0">
                       {OPTION_LETTERS[idx]}.
                     </span>
-                    <span className="font-math text-sm sm:text-base truncate">{opt}</span>
+                    <span className="font-math text-sm sm:text-base leading-snug py-0.5 break-words">
+                      <MathText text={opt} />
+                    </span>
                   </div>
                   {hasAnswered && isSelected && isOptionCorrect && (
                     <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -269,7 +332,7 @@ export const PLSVQuizModal: React.FC<PLSVQuizModalProps> = ({
 
               <button
                 type="button"
-                onClick={() => onComplete(isCorrect)}
+                onClick={handleContinueClick}
                 className="w-full min-h-[44px] px-4 py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
               >
                 Lanjutkan Permainan

@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Bomb } from 'lucide-react';
+import { Bomb, Flag } from 'lucide-react';
 import {
   BOARD_LINKS,
   BONUS_TILES,
@@ -8,6 +8,7 @@ import {
 } from '../data/boardConfig';
 import { BoardLink, Player } from '../types/game';
 import { PlayerTokenIcon } from './PlayerTokenIcon';
+import { TreasureChestIcon } from './TreasureChestIcon';
 
 interface GameBoardProps {
   players: Player[];
@@ -173,7 +174,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 
             let bgClass = isCheckerAlt ? 'bg-slate-100/90' : 'bg-white';
             if (isStart) bgClass = 'bg-sky-50';
-            if (isFinish) bgClass = 'bg-amber-50';
+            if (isFinish) bgClass = 'bg-gradient-to-br from-amber-50 to-amber-100/90';
             if (isBonus) bgClass = 'bg-indigo-50/70';
             if (isBomb) bgClass = 'bg-rose-50/85';
 
@@ -220,17 +221,22 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                     </span>
                   )}
                   {isBonus && (
-                    <span
-                      className="text-[9px] sm:text-[10px] font-math font-semibold leading-none text-indigo-700"
-                      title="Petak Tantangan PLSV"
-                    >
-                      x=?
-                    </span>
+                    <TreasureChestIcon
+                      className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"
+                      title="Kotak Harta Karun (Tantangan Soal)"
+                      aria-label="Kotak Harta Karun"
+                    />
                   )}
                   {isBomb && (
                     <Bomb
                       className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-rose-700 shrink-0"
                       aria-label="Petak Bom"
+                    />
+                  )}
+                  {isFinish && (
+                    <Flag
+                      className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-700 shrink-0"
+                      aria-label="Petak Finis 100"
                     />
                   )}
                 </div>
@@ -241,7 +247,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                   </span>
                 )}
                 {isFinish && (
-                  <span className="text-[8px] sm:text-[9px] font-semibold uppercase tracking-tight text-amber-800 leading-none">
+                  <span className="text-[8px] sm:text-[9px] font-bold uppercase tracking-tight text-amber-800 leading-none">
                     Finis
                   </span>
                 )}
@@ -459,19 +465,25 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             const slotIdx = tileOccupants.findIndex((o) => o.idx === idx);
             const count = tileOccupants.length;
 
-            // Offset cleanly when multiple tokens share a tile
+            // Offset cleanly when multiple tokens (up to 10) share a tile
             let offsetX = 0;
             let offsetY = 0;
             if (count === 2) {
               offsetX = slotIdx === 0 ? -1.8 : 1.8;
-            } else if (count >= 3) {
+            } else if (count >= 3 && count <= 4) {
               const colSlot = slotIdx % 2 === 0 ? -1.8 : 1.8;
               const rowSlot = slotIdx < 2 ? -1.8 : 1.8;
               offsetX = colSlot;
               offsetY = rowSlot;
+            } else if (count >= 5) {
+              const angle = (2 * Math.PI * slotIdx) / count - Math.PI / 2;
+              const radius = count >= 8 ? 2.75 : 2.35;
+              offsetX = Number((Math.cos(angle) * radius).toFixed(2));
+              offsetY = Number((Math.sin(angle) * radius).toFixed(2));
             }
 
             const isCurrent = idx === currentPlayerIndex;
+            const tokenSize = count >= 5 ? 17 : count > 1 ? 22 : 28;
 
             return (
               <div
@@ -494,7 +506,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 <PlayerTokenIcon
                   shape={player.shape}
                   colorHex={player.colorHex}
-                  size={count > 1 ? 22 : 28}
+                  size={tokenSize}
                   className="drop-shadow-sm"
                 />
               </div>
